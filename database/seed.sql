@@ -2,9 +2,9 @@
 -- Password for all seeded accounts: Password@123
 
 INSERT IGNORE INTO users (id, name, email, password_hash, role) VALUES
-  (1, 'Dr. Ananya Sharma', 'ananya.sharma@clinic.local', '$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy', 'DOCTOR'),
-  (2, 'Dr. Rohan Mehta', 'rohan.mehta@clinic.local', '$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy', 'DOCTOR'),
-  (3, 'Priya Nair', 'priya.nair@clinic.local', '$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy', 'PATIENT');
+  (1, 'Dr. Ananya Sharma', 'ananya.sharma@clinic.local', '$2a$10$2wXzYc5p0Mo/r5qaAfhQq.aeh39w6PO8MEY1cHBHYR3imlnM2MrhW', 'DOCTOR'),
+  (2, 'Dr. Rohan Mehta', 'rohan.mehta@clinic.local', '$2a$10$2wXzYc5p0Mo/r5qaAfhQq.aeh39w6PO8MEY1cHBHYR3imlnM2MrhW', 'DOCTOR'),
+  (3, 'Priya Nair', 'priya.nair@clinic.local', '$2a$10$2wXzYc5p0Mo/r5qaAfhQq.aeh39w6PO8MEY1cHBHYR3imlnM2MrhW', 'PATIENT');
 
 INSERT IGNORE INTO doctors (id, user_id, specialization) VALUES
   (1, 1, 'Cardiology'),

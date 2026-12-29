@@ -596,6 +596,13 @@ test('full clinic management workflow & access control rules', async () => {
     .get(`/api/reports/${reportId}/download`)
     .set('Authorization', `Bearer ${doctor1Token}`);
   assert.equal(downloadRep.status, 200);
+  assert.deepEqual(Buffer.from(downloadRep.body), validPdf);
+
+  // Doctor cannot delete a patient's report
+  const docDeleteRep = await request(app)
+    .delete(`/api/reports/${reportId}`)
+    .set('Authorization', `Bearer ${doctor1Token}`);
+  assert.equal(docDeleteRep.status, 403);
 
   // Patient deletes report and stored file
   const deleteRep = await request(app)
@@ -604,8 +611,135 @@ test('full clinic management workflow & access control rules', async () => {
   assert.equal(deleteRep.status, 200);
   assert.equal(fs.readdirSync(tempUploadDir).length, 0, 'Deleted report file must be removed from disk');
 
-  // 19. Swagger endpoints serve YAML & UI
+  // 18b. Medical Reports: reject disallowed extension, >5 MB file, and multiple files at once
+  const txtRes = await request(app)
+    .post('/api/reports')
+    .set('Authorization', `Bearer ${patientToken}`)
+    .field('title', 'Invalid Text File')
+    .attach('file', Buffer.from('hello world'), { filename: 'notes.txt', contentType: 'text/plain' });
+  assert.equal(txtRes.status, 400);
+
+  const oversizedPdf = Buffer.concat([
+    Buffer.from('%PDF-1.4\n'),
+    Buffer.alloc(5 * 1024 * 1024 + 1024, 0x41),
+  ]);
+  const tooBigRes = await request(app)
+    .post('/api/reports')
+    .set('Authorization', `Bearer ${patientToken}`)
+    .field('title', 'Too Large Report')
+    .attach('file', oversizedPdf, { filename: 'huge.pdf', contentType: 'application/pdf' });
+  assert.equal(tooBigRes.status, 400);
+  assert.match(tooBigRes.body.message, /5 MB/);
+
+  const multiFileRes = await request(app)
+    .post('/api/reports')
+    .set('Authorization', `Bearer ${patientToken}`)
+    .field('title', 'Two Files')
+    .attach('file', validPdf, { filename: 'a.pdf', contentType: 'application/pdf' })
+    .attach('file', validPdf, { filename: 'b.pdf', contentType: 'application/pdf' });
+  assert.equal(multiFileRes.status, 400);
+  assert.equal(fs.readdirSync(tempUploadDir).length, 0, 'Rejected uploads must leave zero files on disk');
+
+  // 18c. Medical Reports: accept valid JPG and PNG uploads
+  const validJpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46]);
+  const jpgRes = await request(app)
+    .post('/api/reports')
+    .set('Authorization', `Bearer ${patientToken}`)
+    .field('title', 'X-Ray JPEG')
+    .attach('file', validJpeg, { filename: 'xray.jpg', contentType: 'image/jpeg' });
+  assert.equal(jpgRes.status, 201);
+
+  const validPng = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00]);
+  const pngRes = await request(app)
+    .post('/api/reports')
+    .set('Authorization', `Bearer ${patientToken}`)
+    .field('title', 'Scan PNG')
+    .attach('file', validPng, { filename: 'scan.png', contentType: 'image/png' });
+  assert.equal(pngRes.status, 201);
+
+  // Clean up JPG & PNG via delete API
+  assert.equal((await request(app).delete(`/api/reports/${jpgRes.body.data.report.id}`).set('Authorization', `Bearer ${patientToken}`)).status, 200);
+  assert.equal((await request(app).delete(`/api/reports/${pngRes.body.data.report.id}`).set('Authorization', `Bearer ${patientToken}`)).status, 200);
+  assert.equal(fs.readdirSync(tempUploadDir).length, 0);
+
+  // 19. Rejection flow, invalid transitions, and doctor profile remains blocked
+  const appt2Res = await request(app)
+    .post('/api/appointments')
+    .set('Authorization', `Bearer ${patientToken}`)
+    .send({
+      doctor_id: doc2Res.body.data.user.doctorId,
+      appointment_date: futureDate,
+      reason: 'Skin rash follow-up',
+    });
+  assert.equal(appt2Res.status, 201);
+  const appt2Id = appt2Res.body.data.appointment.id;
+
+  // Cannot add note while REQUESTED
+  const earlyNote = await request(app)
+    .post(`/api/appointments/${appt2Id}/notes`)
+    .set('Authorization', `Bearer ${doctor2Token}`)
+    .send({ note: 'Premature note' });
+  assert.equal(earlyNote.status, 400);
+
+  // Doctor 2 rejects (email outage must not break rejection!)
+  const rejectRes = await request(app)
+    .patch(`/api/appointments/${appt2Id}/status`)
+    .set('Authorization', `Bearer ${doctor2Token}`)
+    .send({ status: 'REJECTED' });
+  assert.equal(rejectRes.status, 200);
+  assert.equal(rejectRes.body.data.appointment.status, 'REJECTED');
+  assert.equal(rejectRes.body.data.emailNotification.sent, false);
+
+  // Invalid transition REJECTED -> ACCEPTED
+  const reopenRes = await request(app)
+    .patch(`/api/appointments/${appt2Id}/status`)
+    .set('Authorization', `Bearer ${doctor2Token}`)
+    .send({ status: 'ACCEPTED' });
+  assert.equal(reopenRes.status, 400);
+
+  // Doctor 2 still cannot view patient profile (only REJECTED appointment)
+  const deniedAfterReject = await request(app)
+    .get(`/api/patients/${patientId}`)
+    .set('Authorization', `Bearer ${doctor2Token}`);
+  assert.equal(deniedAfterReject.status, 403);
+
+  // Invalid blood group & future date_of_birth rejected
+  const badBlood = await request(app)
+    .put('/api/patients/me')
+    .set('Authorization', `Bearer ${patientToken}`)
+    .send({ blood_group: 'Z+' });
+  assert.equal(badBlood.status, 400);
+
+  const badDob = await request(app)
+    .put('/api/patients/me')
+    .set('Authorization', `Bearer ${patientToken}`)
+    .send({ date_of_birth: '2099-01-01' });
+  assert.equal(badDob.status, 400);
+
+  // 20. Swagger endpoints serve YAML & UI without strict CSP blocking UI
   const swaggerYaml = await request(app).get('/swagger.yaml');
   assert.equal(swaggerYaml.status, 200);
   assert.match(swaggerYaml.text, /openapi: 3\.0\.3/);
+
+  const swaggerUiRes = await request(app).get('/api-docs/');
+  assert.equal(swaggerUiRes.status, 200);
+  assert.equal(swaggerUiRes.headers['content-security-policy'], undefined);
+  assert.match(swaggerUiRes.text, /swagger-ui/i);
+});
+
+test('seed.sql password hash matches documented Password@123', () => {
+  const bcrypt = require('bcryptjs');
+  const seedSql = fs.readFileSync(path.resolve(__dirname, '../database/seed.sql'), 'utf8');
+  const hashes = seedSql.match(/\$2[ab]\$\d{2}\$[./A-Za-z0-9]{53}/g) || [];
+  assert.ok(hashes.length >= 3, 'Expected at least 3 bcrypt hashes in seed.sql');
+  for (const hash of hashes) {
+    assert.equal(bcrypt.compareSync('Password@123', hash), true);
+  }
+});
+
+test('schema.sql defines all 6 required tables', () => {
+  const schemaSql = fs.readFileSync(path.resolve(__dirname, '../database/schema.sql'), 'utf8');
+  for (const table of ['users', 'patients', 'doctors', 'appointments', 'medical_reports', 'doctor_notes']) {
+    assert.match(schemaSql, new RegExp(`CREATE TABLE IF NOT EXISTS ${table}\\b`));
+  }
 });

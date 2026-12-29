@@ -47,7 +47,7 @@ async function createMedicalReport(actor, { title, file }) {
       [
         actor.patientId,
         cleanTitle,
-        path.basename(file.originalname || file.filename),
+        path.basename(file.originalname || file.filename).slice(0, 255),
         file.filename,
         file.mimetype.toLowerCase(),
         file.size,

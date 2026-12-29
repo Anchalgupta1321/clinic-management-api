@@ -36,7 +36,15 @@ app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 const swaggerPath = path.resolve(__dirname, '../swagger.yaml');
 if (fs.existsSync(swaggerPath)) {
   const swaggerDocument = YAML.parse(fs.readFileSync(swaggerPath, 'utf8'));
-  app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerDocument));
+  app.use(
+    '/api-docs',
+    (_req, res, next) => {
+      res.removeHeader('Content-Security-Policy');
+      next();
+    },
+    swaggerUi.serve,
+    swaggerUi.setup(swaggerDocument)
+  );
   app.get('/swagger.yaml', (_req, res) => {
     res.type('text/yaml').sendFile(swaggerPath);
   });
