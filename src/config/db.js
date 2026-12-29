@@ -11,6 +11,8 @@ const pool = mysql.createPool({
   connectionLimit: env.db.connectionLimit,
   queueLimit: 0,
   timezone: 'Z',
+  allowPublicKeyRetrieval: env.db.allowPublicKeyRetrieval,
+  ...(env.db.ssl ? { ssl: { rejectUnauthorized: true } } : {}),
 });
 
 async function checkDatabaseConnection() {

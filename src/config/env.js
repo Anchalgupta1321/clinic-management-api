@@ -27,6 +27,8 @@ const env = {
     password: process.env.DB_PASSWORD || '',
     database: process.env.DB_NAME || 'clinic_management',
     connectionLimit: parseNumber(process.env.DB_CONNECTION_LIMIT, 10),
+    allowPublicKeyRetrieval: parseBoolean(process.env.DB_ALLOW_PUBLIC_KEY_RETRIEVAL, false),
+    ssl: parseBoolean(process.env.DB_SSL, false),
   },
   jwt: {
     secret: process.env.JWT_SECRET || (process.env.NODE_ENV === 'production' ? '' : 'dev-only-change-me-jwt-secret-key'),

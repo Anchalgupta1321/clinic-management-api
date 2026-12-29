@@ -13,6 +13,8 @@ async function runMigrations() {
     user: env.db.user,
     password: env.db.password,
     multipleStatements: true,
+    allowPublicKeyRetrieval: env.db.allowPublicKeyRetrieval,
+    ...(env.db.ssl ? { ssl: { rejectUnauthorized: true } } : {}),
   });
 
   try {
